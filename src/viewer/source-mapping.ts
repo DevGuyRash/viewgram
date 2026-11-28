@@ -8,6 +8,7 @@ export interface SourceRelationship {
   operator: string;
   line: number;
   label?: LabelEdit;
+  edgeId?: string;
   text?: string;
 }
 export interface SourceElement {
@@ -216,7 +217,8 @@ function indexFlow(source: string, statements: SourceStatement[], index: SourceI
     let at = group.next;
     while (at < tokens.length) {
       // Native edge IDs precede an operator as e1@-->, and never become node IDs.
-      if (word(tokens[at]) && tokens[at + 1]?.text === '@') at += 2;
+      let edgeId: string | undefined;
+      if (word(tokens[at]) && tokens[at + 1]?.text === '@') { edgeId = tokens[at]!.text; at += 2; }
       const firstArrow = tokens[at];
       if (firstArrow?.kind !== 'arrow') break;
       let operator = firstArrow.text, label: LabelEdit | undefined; at++;
@@ -238,7 +240,7 @@ function indexFlow(source: string, statements: SourceStatement[], index: SourceI
       const next = flowGroup(source, tokens, at);
       if (!next) { index.complete = false; break; }
       index.nodes.push(...next.nodes);
-      for (const from of group.nodes) for (const to of next.nodes) index.relationships.push({ from: from.id, to: to.id, operator, label, line: statement.line });
+      for (const from of group.nodes) for (const to of next.nodes) index.relationships.push({ from: from.id, to: to.id, operator, label, line: statement.line, ...(edgeId ? { edgeId } : {}) });
       group = next; at = next.next;
     }
     if (tokens.slice(at).some(token => token.kind === 'arrow')) index.complete = false;
@@ -251,6 +253,15 @@ function indexFlow(source: string, statements: SourceStatement[], index: SourceI
       }
     }
   }
+}
+
+/** Named IDs may resemble a generated Pele ID. Only a complete source read can distinguish them. */
+export function flowchartRelationships(source: string): SourceRelationship[] | undefined {
+  const statements = diagramStatements(source);
+  if (!/^(?:flowchart(?:-elk)?|graph)$/.test(statements[0]?.tokens[0]?.text ?? '')) return undefined;
+  const index: SourceIndex = { nodes: [], relationships: [], complete: true };
+  indexFlow(source, statements, index);
+  return index.complete ? index.relationships : undefined;
 }
 
 function textAfter(source: string, statement: SourceStatement, token: SourceToken, quoted = false): LabelEdit | undefined {

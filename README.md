@@ -70,6 +70,13 @@ releases do not require another initial directory submission.
 
 ## Current status
 
+The 0.1.4 flowchart compatibility patch recognizes Obsidian 1.15’s new Pele
+node, connector and edge-label SVG groups without replacing the renderer.
+The browser regression uses exact upstream Pele 1.13.0 SVG output with two
+identically named nodes, exercises highlight and source save, and checks the
+re-rendered output. This is not a full Obsidian 1.15 desktop or mobile
+qualification; the other diagram families keep their existing behavior.
+
 Viewgram 0.1.0 has been built from the renamed source with the existing Node/esbuild script. The runtime manifest and MIT notices are verified during release preparation. No new test suite or native/mobile qualification was run for this rename; historical qualification below retains its original scope. Building or publishing a release does not install or enable it in a vault.
 
 The pre-rename upgrade builds on main `c56fbe9`. Its completed qualification passed the plugin/demo build, TypeScript check, 145 Node checks, 38 development parser cases and all 64 browser cases. Eleven browser cases use the exact installed Mermaid 11.13 bundle as an isolated fixture; it is not shipped with the plugin. A subsequent scoped caret-color repair addresses an invisible black caret on dark source-editor backgrounds. Historical artifacts, focused repair evidence and qualification limits are recorded in [upgrade verification](docs/UPGRADE-VERIFICATION.md); those receipts do not qualify renamed artifacts.
