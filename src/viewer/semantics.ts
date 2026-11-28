@@ -1,5 +1,5 @@
 import { SequenceGeometry } from './sequence-geometry';
-import { sequenceAssociations } from './source-mapping';
+import { flowchartRelationships, sequenceAssociations } from './source-mapping';
 import { createSvgElement } from './dom';
 
 /** Semantic interaction over the original SVG. Never imports Mermaid or rebuilds its DOM. */
@@ -68,6 +68,7 @@ export class SemanticHighlighter {
   private readonly nativeFilters = new Map<Element, { original: string | null; applied: string; value: string; priority: string; appliedFilter: string }>();
   private sequenceGeometry?: SequenceGeometry<Item>;
   private readonly sourceEdges = new Map<Item, NonNullable<Item['edge']>>();
+  private readonly peleEdges = new Set<Item>();
   private readonly sourceNotes: Array<[Item, Item]> = [];
   private active?: Item;
   private enabled: boolean;
@@ -159,14 +160,19 @@ export class SemanticHighlighter {
     return id.replace(/^(?:flowchart-|classId-|state-|entity-)(.+)-\d+$/, '$1')
       .replace(/^(?:service-|node_)(.+)$/, '$1');
   }
+  get peleFlowchart(): boolean {
+    return this.family === 'flowchart' && this.svg.matches('.pele.pele-flowchart');
+  }
   private indexNodes(): void {
-    const selector = 'g.node, g.rough-node, g.cluster, g.classGroup, g.stateGroup, g.entity, g.mindmap-node, .architecture-service, .architecture-junction, [data-et="participant"], [data-node="true"]';
+    const selector = 'g.node, g.rough-node, g.cluster, g.classGroup, g.stateGroup, g.entity, g.mindmap-node, .architecture-service, .architecture-junction, [data-et="participant"], [data-node="true"]'
+      + (this.peleFlowchart ? ', .pele-nodes > g.pele-node[data-id]' : '');
     for (const el of this.select(selector)) {
       const kind = el.matches('[data-et="participant"]') ? 'participant' : el.matches('.cluster') ? 'group' : 'node';
       const child = el.querySelector('[id]');
       const id = this.nodeId(el) || (child ? this.nodeId(child).replace(/^node-/, '') : '');
-      const caption = el.querySelector('.nodeLabel, .label, .classTitle, .state-title, .entityTitleText, text') || el;
-      const label = kind === 'participant' ? labelOf(caption) : textOf(caption);
+      const pele = this.peleFlowchart && el.matches('g.pele-node');
+      const caption = (pele ? el.querySelector('.pele-label') : el.querySelector('.nodeLabel, .label, .classTitle, .state-title, .entityTitleText, text')) || el;
+      const label = kind === 'participant' || pele ? labelOf(caption) : textOf(caption);
       const item = this.add([el], kind, id, label); if (!item) continue;
       for (const key of [id, el.id, this.unprefix(el.id)]) this.alias(key, item);
     }
@@ -206,7 +212,7 @@ export class SemanticHighlighter {
     this.sequenceGeometry.finishLifelines();
   }
   /** Resolve only an exact, unambiguous ID grammar or explicit renderer metadata. */
-  private endpoints(el: Element): [Item | undefined, Item | undefined] {
+  private endpoints(el: Element, pele = false): [Item | undefined, Item | undefined] {
     const from = attr(el, 'data-from', 'data-source', 'data-start');
     const to = attr(el, 'data-to', 'data-target', 'data-end');
     if (from || to) return [this.lookup(from), this.lookup(to)];
@@ -216,6 +222,7 @@ export class SemanticHighlighter {
       ['L_', '_', /_\d+(?:_[a-z]+)?$/i], ['id_', '_', /_\d+$/],
       ['edge_', '_', undefined],
     ];
+    if (pele) patterns.splice(1);
     if (/state/.test(this.family)) patterns.push(['', '-', undefined]);
     if (/requirement/.test(this.family)) patterns.push(['', '-', /-\d+$/]);
     for (const [prefix, separator, suffix] of patterns) {
@@ -232,7 +239,7 @@ export class SemanticHighlighter {
     if (matches.length === 1) return matches[0]!;
     if (matches.length > 1) return [undefined, undefined];
     // Block renderer versions ship placeholder LS-a1/LE-b1 classes; never trust those.
-    if (!/block/.test(this.family)) {
+    if (!pele && !/block/.test(this.family)) {
       const start = [...el.classList].find(c => c.startsWith('LS-'))?.slice(3);
       const end = [...el.classList].find(c => c.startsWith('LE-'))?.slice(3);
       if (start && end) return [this.lookup(start), this.lookup(end)];
@@ -240,7 +247,8 @@ export class SemanticHighlighter {
     return this.sequenceGeometry && el.matches('.messageLine0, .messageLine1, [data-et="message"]') ? this.sequenceGeometry.message(el) : [undefined, undefined];
   }
   private indexEdges(): void {
-    const selector = '[data-edge="true"], [data-et="edge"], [data-et="message"], .edgePath path.path, path.flowchart-link, path.relationshipLine, path.relation, path.transition, path.edge, .messageLine0, .messageLine1, .links > .link';
+    const selector = '[data-edge="true"], [data-et="edge"], [data-et="message"], .edgePath path.path, path.flowchart-link, path.relationshipLine, path.relation, path.transition, path.edge, .messageLine0, .messageLine1, .links > .link'
+      + (this.peleFlowchart ? ', .pele-edges > g.pele-edge[data-id]' : '');
     const edgeItems: Item[] = [];
     const markers = new Map<string, Element[]>();
     for (const marker of this.svg.querySelectorAll('marker[id]')) { const entries = markers.get(marker.id) || []; entries.push(marker); markers.set(marker.id, entries); }
@@ -248,10 +256,12 @@ export class SemanticHighlighter {
       const group = el.closest('.architecture-edges > g, .links > .link');
       const item = this.add([group || el], 'edge', this.unprefix(attr(el, 'data-id', 'id'))); if (!item) continue;
       if (group) this.attach(item, el);
-      const [from, to] = this.endpoints(el);
-      const style = (el as SVGElement).style;
-      const start = attr(el, 'marker-start') || style?.getPropertyValue('marker-start') || '';
-      const end = attr(el, 'marker-end') || style?.getPropertyValue('marker-end') || '';
+      const pele = this.peleFlowchart && el.matches('g.pele-edge');
+      const [from, to] = pele ? [] : this.endpoints(el);
+      const linePath = pele ? el.querySelector(':scope > path:not(.pele-marker)') : el;
+      const style = (linePath as SVGElement | null)?.style;
+      const start = (linePath && attr(linePath, 'marker-start')) || style?.getPropertyValue('marker-start') || '';
+      const end = (linePath && attr(linePath, 'marker-end')) || style?.getPropertyValue('marker-end') || '';
       // Cardinality decorations convey multiplicity, never arrow direction.
       const directed = (marker: string) => {
         const fragment = /#([^\s)'"#]+)[)'"\s]*$/.exec(marker)?.[1];
@@ -263,16 +273,18 @@ export class SemanticHighlighter {
       };
       let a = directed(start), b = directed(end);
       if (group?.closest('.architecture-edges')) [a, b] = this.architectureArrows(el, group);
+      if (pele && linePath) [a, b] = this.peleArrows(linePath as SVGPathElement, el);
       // Explicit sequence sender/recipient metadata also identifies messages with
       // an open arrow or a cross ending. Preserve their native line and marker type.
       if (/sequence/.test(this.family) && !a && !b && from && to) b = true;
       item.edge = { from, to, direction: a && b ? 'both' : a ? 'reverse' : b ? 'forward' : 'undirected' };
       for (const node of [from, to]) if (node) node.links.add(item);
       const classes = el.getAttribute('class') || '';
-      const dash = attr(el, 'stroke-dasharray') || style?.getPropertyValue('stroke-dasharray');
+      const dash = (linePath && attr(linePath, 'stroke-dasharray')) || style?.getPropertyValue('stroke-dasharray');
       const line = /dotted/.test(classes) ? 'dotted' : /dashed|messageLine1/.test(classes) || (!/edge-pattern-solid/.test(classes) && dash && dash !== 'none' && dash !== '0') ? 'dashed' : /(?:^|\s)(?:thick|edge-thickness-thick)(?:\s|$)/.test(classes) ? 'thick' : 'solid';
       this.mark(el, 'data-kmv-line', line);
       if (start || end) this.mark(el, 'data-kmv-marker', `${start} ${end}`.trim());
+      if (pele) this.peleEdges.add(item);
       edgeItems.push(item);
     }
     // Labels refer to the renderer's edge ID; never match on human-readable text.
@@ -283,7 +295,9 @@ export class SemanticHighlighter {
         matches.add(item);
       }
     }
-    for (const el of this.select('.edgeLabel [data-id], .edgeLabel[id]')) {
+    const labelSelector = '.edgeLabel [data-id], .edgeLabel[id]'
+      + (this.peleFlowchart ? ', .pele-edge-labels > g.pele-edge-label[data-id]' : '');
+    for (const el of this.select(labelSelector)) {
       const matches = edgeById.get(attr(el, 'data-id', 'id'));
       const item = matches?.size === 1 ? [...matches][0] : undefined; if (!item) continue;
       this.attach(item, el); item.target.label ||= textOf(el);
@@ -297,6 +311,60 @@ export class SemanticHighlighter {
         for (const label of labels) this.attach(item, label);
         if (labels.length) item.target.label = labels.map(labelOf).join(' ');
       }
+    }
+  }
+  private peleArrows(path: SVGPathElement, group: Element): [boolean, boolean] {
+    // Native Pele flowchart lanes start with M and end in an absolute coordinate
+    // pair. Reading those and the inline triangle works even in a hidden pane.
+    const points = (value: string) => (value.match(/-?(?:\d*\.)?\d+/g) || []).map(Number);
+    const lane = attr(path, 'd');
+    const xy = points(lane);
+    const ends: [boolean, boolean] = [false, false];
+    if (!/^M[-\d.]+,[-\d.]+[LQC]/.test(lane) || !/[-\d.]+,[-\d.]+$/.test(lane) || xy.length < 4) return ends;
+    for (const part of group.querySelectorAll(':scope > path.pele-marker[fill]:not([fill="none"])')) {
+      // Circles and open crosses share the class and are not point arrowheads.
+      const triangle = attr(part, 'd');
+      if (!/^M[^MLZ]+L[^MLZ]+L[^MLZ]+Z$/i.test(triangle)) continue;
+      const [tx, ty, x1, y1, x2, y2] = points(triangle);
+      if ([tx, ty, x1, y1, x2, y2].some(n => n === undefined)) continue;
+      const a = Math.hypot(tx! - xy[0]!, ty! - xy[1]!);
+      const b = Math.hypot(tx! - xy.at(-2)!, ty! - xy.at(-1)!);
+      const reach = Math.max(Math.hypot(tx! - x1!, ty! - y1!), Math.hypot(tx! - x2!, ty! - y2!));
+      if (Math.min(a, b) <= reach + 2 && Math.abs(a - b) > 1) ends[a < b ? 0 : 1] = true;
+    }
+    return ends;
+  }
+  private bindPeleSource(source: string): void {
+    const named = new Map<string, Array<[Item | undefined, Item | undefined]>>();
+    const ordinary = new Map<Item, Set<Item>>();
+    for (const edge of flowchartRelationships(source) ?? []) {
+      const from = this.lookup(edge.from), to = this.lookup(edge.to);
+      if (edge.edgeId) {
+        const items = named.get(edge.edgeId) || [];
+        named.set(edge.edgeId, items);
+        items.push([from, to]);
+      } else if (from && to) {
+        const targets = ordinary.get(from) || new Set<Item>();
+        targets.add(to); ordinary.set(from, targets);
+      }
+    }
+    this.clear();
+    const occurrences = new Map<string, number>();
+    for (const { target } of this.peleEdges) occurrences.set(target.id, (occurrences.get(target.id) || 0) + 1);
+    for (const item of this.peleEdges) {
+      const edge = item.edge!;
+      edge.from?.links.delete(item); edge.to?.links.delete(item);
+      const declared = named.get(item.target.id);
+      const generated = this.endpoints([...item.elements][0]!, true);
+      const [from, to] = declared ? (declared.length === 1 ? declared[0]! : []) : generated;
+      const [gFrom, gTo] = generated;
+      // Pele may rename an authored ID on collision with an implicit ID.
+      // Neither a duplicate render ID nor two competing source pairs is safe.
+      const implicit = gFrom && gTo && ordinary.get(gFrom)?.has(gTo);
+      const collision = declared && implicit && (gFrom !== from || gTo !== to);
+      const verified = from && to && !collision && occurrences.get(item.target.id) === 1 && (declared || implicit);
+      edge.from = verified ? from : undefined; edge.to = verified ? to : undefined;
+      edge.from?.links.add(item); edge.to?.links.add(item);
     }
   }
   private architectureArrows(path: Element, group: Element): [boolean, boolean] {
@@ -474,9 +542,11 @@ export class SemanticHighlighter {
     this.hitStyle = undefined;
   }
   setEnabled(enabled: boolean): void { if (!this.disposed) { this.enabled = enabled; if (!enabled) this.clear(); } }
-  /** A fresh source snapshot augments legacy sequence SVGs without rerendering. */
+  /** A fresh source snapshot grounds relationships without rerendering. */
   setSource(source: string): void {
-    if (this.disposed || !/sequence/.test(this.family)) return;
+    if (this.disposed) return;
+    if (this.peleFlowchart) { this.bindPeleSource(source); return; }
+    if (!/sequence/.test(this.family)) return;
     const associations = sequenceAssociations(source); if (!associations) return;
     this.clear();
     for (const [item, edge] of this.sourceEdges) {
@@ -524,6 +594,7 @@ export class SemanticHighlighter {
     // Resolve styles before inserting anything: interleaving each style read with
     // each proxy insertion would repeatedly invalidate the browser's style work.
     for (const el of this.select('path, line, polyline')) {
+      if (this.peleFlowchart && el.matches('.pele-marker')) continue;
       const item = this.find(el); if (!item || interactiveAncestor(el, this.svg) || !el.parentElement) continue;
       if (el.localName === 'path' && !item.edge && !el.matches('.actor-line, .task-line')) {
         const native = el as SVGElement;
@@ -689,6 +760,6 @@ export class SemanticHighlighter {
       }
     }
     this.items.length = 0; this.byElement.clear(); this.aliases.clear(); this.attributes.clear(); this.classes.clear(); this.listeners.length = 0;
-    this.hitTargets.clear(); this.parents.clear(); this.children.clear(); this.emphasis.clear(); this.dimmed.clear(); this.nativeFilters.clear(); this.sequenceGeometry = undefined; this.sourceEdges.clear(); this.sourceNotes.length = 0;
+    this.hitTargets.clear(); this.parents.clear(); this.children.clear(); this.emphasis.clear(); this.dimmed.clear(); this.nativeFilters.clear(); this.sequenceGeometry = undefined; this.sourceEdges.clear(); this.peleEdges.clear(); this.sourceNotes.length = 0;
   }
 }
