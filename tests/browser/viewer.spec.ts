@@ -83,6 +83,31 @@ test('Escape, backdrop and rapid repeated open/close restore focus',async({page}
  for(let i=0;i<8;i++){await expand.click();await page.keyboard.press('Escape');await expect(page.locator('.kmv-dialog')).toHaveCount(0);await expect(expand).toBeFocused();}
  await expand.click();await page.mouse.click(2,2);await expect(page.locator('.kmv-dialog')).toHaveCount(0);await expect(expand).toBeFocused();
 });
+test('Escape closes Source & export first, then dismisses the lightbox', async ({ page }) => {
+  const expand = fixture(page, 'wide-flowchart').getByRole('button', { name: 'Open diagram lightbox' });
+  const dialog = page.getByRole('dialog', { name: 'Mermaid diagram lightbox' });
+  const tools = dialog.getByRole('button', { name: 'Source & export', exact: true });
+
+  await expand.press('Enter');
+  await tools.press('ArrowDown');
+  await expect(tools).toHaveAttribute('aria-expanded', 'true');
+  await expect(dialog.getByRole('button', { name: 'Edit Mermaid source', exact: true })).toBeFocused();
+
+  await page.keyboard.press('Escape');
+  await expect(tools).toHaveAttribute('aria-expanded', 'false');
+  await expect(tools).toBeFocused();
+  await expect(dialog).toBeVisible();
+
+  await page.keyboard.press('Escape');
+  await expect(dialog).toHaveCount(0);
+  await expect(expand).toBeFocused();
+
+  await expand.press('Enter');
+  await expect(tools).toHaveAttribute('aria-expanded', 'false');
+  await tools.press('Escape');
+  await expect(dialog).toHaveCount(0);
+  await expect(expand).toBeFocused();
+});
 test('hidden-to-visible initializes fit; width resize refits but native mode stays 100%',async({page})=>{
  await page.getByRole('button',{name:'Show / hide deferred diagram'}).click();const hidden=page.locator('#hidden-content .kmv-viewer');
  await expect(hidden).toHaveAttribute('data-mode','contain');const g=await geometry(hidden);expect(g.scale).toBeGreaterThan(0);expect(g.svg.width).toBeLessThanOrEqual(g.viewport.width-31);

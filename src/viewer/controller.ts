@@ -142,7 +142,7 @@ export class ViewportController {
       }
       this.lifetime.listen(doc, 'pointerdown', event => { if (!menu.contains(event.target as Node)) setMenuOpen(false); }, { capture: true });
       this.lifetime.listen(menu, 'keydown', ((event: KeyboardEvent) => {
-        if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); setMenuOpen(false); summary.focus(); }
+        if (event.key === 'Escape' && !choices.hidden) { event.preventDefault(); event.stopPropagation(); setMenuOpen(false); summary.focus(); }
         else if (event.key === 'ArrowDown' && event.target === summary) { event.preventDefault(); event.stopPropagation(); setMenuOpen(true); choices.querySelector('button')?.focus(); }
       }) as EventListener);
       actions.append(menu);
