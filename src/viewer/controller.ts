@@ -63,12 +63,14 @@ export class ViewportController {
   private resetActionFeedback?: () => void;
   private finishResize?: () => void;
   private settings: ViewerSettings;
+  private firstFit: ViewerOptions['mode'];
   private readonly resizable: boolean;
 
   constructor(readonly svg: SVGSVGElement, readonly options: ViewerOptions, native = nativeSize(svg)) {
     if (!native) throw new Error('SVG needs a valid viewBox or explicit native dimensions.');
     this.native = native;
     this.settings = readSettings(options.settings ?? DEFAULT_SETTINGS);
+    this.firstFit = options.mode;
     this.resizable = options.resizable ?? options.mode === 'width';
     const doc = svg.ownerDocument;
     const win = doc.defaultView;
@@ -428,7 +430,7 @@ export class ViewportController {
     if (!validSize(next) || this.lifetime.disposed) return; // Hidden containers keep their state until visible.
     this.autoHeight(next.width);
     if (this.initialized && next.width === this.size.width && next.height === this.size.height) return;
-    this.state = this.initialized ? resized(this.native, this.size, next, this.state) : fitted(this.native, next, this.options.mode);
+    this.state = this.initialized ? resized(this.native, this.size, next, this.state) : fitted(this.native, next, this.firstFit);
     this.size = next; this.initialized = true; this.schedule();
   }
   fit(mode: 'width' | 'contain' = 'contain'): void { this.finishDrag(); this.state = fitted(this.native, this.size, mode); this.schedule(); }
@@ -441,7 +443,10 @@ export class ViewportController {
     this.root.dataset.background = this.settings.background;
     setCssProps(this.root, { '--kmv-background-spacing': `${this.settings.backgroundSpacing}px` });
     const hint = this.root.querySelector<HTMLElement>('.kmv-hint'); if (hint) hint.hidden = !this.settings.showHints;
-    if (this.initialized && previous.initialFit !== this.settings.initialFit && this.state.mode !== 'manual' && this.resizable) this.fit(this.settings.initialFit);
+    if (previous.initialFit !== this.settings.initialFit && this.state.mode !== 'manual' && this.resizable) {
+      if (this.initialized) this.fit(this.settings.initialFit);
+      else this.firstFit = this.settings.initialFit;
+    }
     this.autoHeight(this.viewport.clientWidth);
   }
   pan(dx: number, dy: number): void {
