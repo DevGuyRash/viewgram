@@ -105,6 +105,30 @@ test('configured zoom increments and keyboard reset retain independent whole-cha
   await page.getByRole('button', { name: 'Close diagram lightbox' }).click(); await expect(root).toHaveAttribute('data-mode', 'width');
 });
 
+test('an unpainted diagram uses the latest Initial fit when revealed', async ({ page }) => {
+  const deferred = page.locator('#hidden-content .kmv-viewer');
+  const fitted = fixture(page, 'tall-flowchart');
+  const manual = fixture(page, 'wide-flowchart');
+  await expect(deferred).toBeAttached();
+  await expect(deferred).toBeHidden();
+  await expect(deferred).not.toHaveAttribute('data-ready', 'true');
+  await expect(fitted).toHaveAttribute('data-mode', 'contain');
+  await manual.getByRole('button', { name: 'Native size (100%)', exact: true }).click();
+  await expect(manual).toHaveAttribute('data-mode', 'manual');
+
+  await page.getByRole('combobox', { name: 'Initial fit', exact: true }).selectOption('width');
+  await expect(fitted).toHaveAttribute('data-mode', 'width');
+  await expect(manual).toHaveAttribute('data-mode', 'manual');
+  await expect(manual).toHaveAttribute('data-scale', '1');
+  await expect(deferred).not.toHaveAttribute('data-ready', 'true');
+
+  await page.getByRole('button', { name: 'Show / hide deferred diagram' }).click();
+  await expect(deferred).toHaveAttribute('data-ready', 'true');
+  await expect(deferred).toHaveAttribute('data-mode', 'width');
+  await deferred.getByRole('button', { name: 'Open diagram lightbox' }).click();
+  await wholeChart(page.locator('.kmv-dialog .kmv-viewer'));
+});
+
 test('toolbar follows theme variables and avoids native details decoration and the long initial tooltip label', async ({ page }) => {
   await page.addStyleTag({ content: 'button:not(.clickable-icon):not([aria-label="Sticker"]):not(.markdown-rendered button.copy-code-button) { background:linear-gradient(blue,deepskyblue); box-shadow:inset 0 0 2em cyan; color:white; }' });
   await page.evaluate(() => {
