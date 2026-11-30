@@ -37,10 +37,20 @@ test('editable zoom uses percent; invalid text is rejected; limits apply',async(
  await input.fill('1');await input.press('Enter');await expect(root).toHaveAttribute('data-scale','0.01');
 });
 test('D-pad recenter preserves scale and geometrically centers',async({page})=>{
- const root=fixture(page,'tall-flowchart');await root.getByRole('button',{name:'Native size (100%)',exact:true}).click();
+ const root=fixture(page,'tall-flowchart');
+ const yCenterOffset=async()=>{
+  const {svg,viewport}=await geometry(root);
+  return svg.y+svg.height/2-(viewport.y+viewport.height/2);
+ };
+ await root.getByRole('button',{name:'Native size (100%)',exact:true}).click();
+ await expect(root).toHaveAttribute('data-scale','1');
+ const beforePan=await yCenterOffset();
  await root.getByRole('button',{name:'Pan down',exact:true}).click();
+ await expect.poll(yCenterOffset).toBeLessThan(Math.min(0,beforePan)-.05);
  await root.getByRole('button',{name:'Recenter diagram',exact:true}).click();
- const g=await geometry(root);expect(g.scale).toBe(1);expect(g.svg.y+g.svg.height/2).toBeCloseTo(g.viewport.y+g.viewport.height/2,1);
+ // Recenter schedules a paint without changing the ready flag or native scale.
+ await expect.poll(yCenterOffset).toBeCloseTo(0,1);
+ expect((await geometry(root)).scale).toBe(1);
 });
 test('mouse drag pans with grab cursor and no source mutation',async({page})=>{
  const root=fixture(page,'tall-flowchart');await root.getByRole('button',{name:'Native size (100%)',exact:true}).click();
