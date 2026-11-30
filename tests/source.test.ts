@@ -47,3 +47,78 @@ test('source ranges require one fenced block and use current shifted positions',
  assert.throws(()=>locateSource(note,{line:0,endLine:11}),/safely/);
  assert.throws(()=>locateSource(note,{line:3,endLine:4}),/safely/);
 });
+
+test('list fences expose deindented source and keep Markdown prefix and neighbors on save', () => {
+  for (const [item, indent, newline] of [['- diagram', '  ', '\n'], ['1. diagram', '   ', '\r\n']] as const) {
+    const before = ['```mermaid', 'flowchart TD', '  X --> Y', '```', '', item, '', indent + '~~~mermaid', ''].join(newline);
+    const raw = [indent + 'flowchart LR', '', indent + '  A --> B', ''].join(newline);
+    const after = [indent + '~~~', '', 'Following paragraph', '', '- Next item', ''].join(newline);
+    const note = before + raw + after;
+    const snapshot = locateSource(note, { line: 7, endLine: 11 });
+    assert.equal(snapshot.source, ['flowchart LR', '', '  A --> B', ''].join(newline));
+    assert.equal(note.slice(snapshot.start, snapshot.end), raw);
+
+    const replacement = 'flowchart LR\n  A --> C\n\n    C --> D\n';
+    const expected = [indent + 'flowchart LR', indent + '  A --> C', '', indent + '    C --> D', ''].join(newline);
+    const changed = replaceSource(note, snapshot, replacement);
+    assert.equal(changed, before + expected + after);
+    assert.equal(locateSource(changed, { line: 7, endLine: 12 }).source, replacement.replaceAll('\n', newline));
+    assert.equal(locateSource(changed, { line: 0, endLine: 3 }).source, ['flowchart TD', '  X --> Y', ''].join(newline));
+    assert.throws(() => replaceSource(note, snapshot, 'flowchart LR\n\n~~~'), /fences/);
+  }
+});
+
+test('unproven list indentation and unsupported containers are not mistaken for neighboring fences', () => {
+  const note = [
+    '- A list item', '',
+    '  ```mermaid', '  flowchart LR', 'Out of the list', '```',
+    '', '```mermaid', 'flowchart TD', '  Good --> Later', '```', '',
+    '> ```mermaid', '> flowchart LR', '> ```', '',
+    '- Outer', '  1. Inner', '', '     ```mermaid', '     flowchart LR', '     ```', '',
+  ].join('\n');
+  assert.throws(() => locateSource(note, { line: 2, endLine: 5 }), /safely/);
+  assert.throws(() => locateSource(note, { line: 12, endLine: 14 }), /safely/);
+  assert.throws(() => locateSource(note, { line: 19, endLine: 21 }), /safely/);
+  // Reading view may report a whole section rather than the individual fence.
+  assert.throws(() => locateSource(note, { line: 2, endLine: 10 }), /safely/);
+  assert.throws(() => locateSource(note, { line: 7, endLine: 14 }), /safely/);
+  assert.throws(() => locateSource(note, { line: 7, endLine: 21 }), /safely/);
+  assert.equal(locateSource(note, { line: 7, endLine: 10 }).source, 'flowchart TD\n  Good --> Later\n');
+});
+
+test('a mixed-section hint starting inside an unsupported block cannot edit the next chart', () => {
+  const note = [
+    '> ```mermaid', '> flowchart LR', '> ```', '',
+    '```mermaid', 'flowchart TD', '  Good --> Later', '```', '',
+  ].join('\n');
+  assert.throws(() => locateSource(note, { line: 1, endLine: 7 }), /safely/);
+  assert.equal(locateSource(note, { line: 4, endLine: 7 }).source, 'flowchart TD\n  Good --> Later\n');
+});
+
+test('nested Markdown example contents never masquerade as editable Mermaid', () => {
+  const source = 'flowchart LR\n  A --> B\n';
+  const chart = '```mermaid\n' + source + '```\n';
+  for (const literalLines of [[], ['      ````']]) {
+    const lines = ['- ````markdown', ...literalLines, '  ```mermaid', '  flowchart LR', '    A --> B', '  ```', '  ````', '', ''];
+    const example = lines.join('\n');
+    const note = example + chart;
+    const chartLine = lines.length - 1;
+    assert.deepEqual(mermaidBlocks(note).map(block => block.line), [chartLine]);
+    assert.throws(() => locateSource(note, { line: 0, endLine: chartLine + 3 }), /safely/);
+    assert.throws(() => locateSource(note, { line: 1, endLine: chartLine - 2 }), /safely/);
+    const target = locateSource(note, { line: chartLine, endLine: chartLine + 3 });
+    assert.equal(target.source, source);
+    const changed = 'flowchart TD\n  New --> Saved\n';
+    assert.equal(replaceSource(note, target, changed), example + chart.replace(source, changed));
+  }
+});
+
+test('unrecognized Mermaid fence metadata never falls through to the next diagram', () => {
+  const note = [
+    '```mermaid chart-title', 'flowchart LR', '  Wrong --> Target', '```', '',
+    '```mermaid', 'flowchart TD', '  Good --> Later', '```', '',
+  ].join('\n');
+  assert.throws(() => locateSource(note, { line: 0, endLine: 8 }), /safely/);
+  assert.throws(() => locateSource(note, { line: 1, endLine: 8 }), /safely/);
+  assert.equal(locateSource(note, { line: 5, endLine: 8 }).source, 'flowchart TD\n  Good --> Later\n');
+});
