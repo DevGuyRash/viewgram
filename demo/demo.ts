@@ -107,7 +107,13 @@ let taxonomyBusy=false;
 const typeResults: TypeResult[]=[];
 async function showOriginal(id: string): Promise<TypeResult> {
  const fixture=taxonomy.fixtures.find(x=>x.id===id)!;
- taxonomyScope?.dispose();taxonomyScope=undefined;taxonomyPreview.replaceChildren();originalSvg=undefined;
+ if (taxonomyScope) {
+  taxonomyScope.dispose();
+  const index = scopes.indexOf(taxonomyScope);
+  if (index !== -1) scopes.splice(index, 1);
+  taxonomyScope = undefined;
+ }
+ taxonomyPreview.replaceChildren();originalSvg=undefined;
  const result: TypeResult={id,recognition:'not-tested',parse:'not-tested',svg:'not-tested',viewer:'not-tested',nativeRecognition:fixture.nativeRecognition};
  try { result.recognition=mermaid.detectType(fixture.sourceText); }
  catch(error){result.recognition='unsupported';result.message=String(error);return result;}
@@ -123,7 +129,8 @@ async function showOriginal(id: string): Promise<TypeResult> {
  return result;
 }
 async function attachTypeViewer(result: TypeResult): Promise<TypeResult> {
- if(!originalSvg || result.svg!=='pass')return result;
+ // The existing scope also owns any SVG replacement made by a saved source edit.
+ if (taxonomyScope || !originalSvg || result.svg !== 'pass') return result;
  const host=taxonomyPreview.querySelector<HTMLElement>('.mermaid')!;
  let current = taxonomy.fixtures.find(item => item.id === result.id)!.sourceText;
  taxonomyScope=new RenderScope(host, undefined, () => ({

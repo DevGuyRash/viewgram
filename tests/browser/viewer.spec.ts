@@ -182,6 +182,59 @@ test('type workbench offers original-versus-viewer comparison without source edi
  expect(await page.locator('#taxonomy-preview .mermaid > svg').textContent()).toBe(before);
 });
 
+test('workbench keeps one fitted viewer after a saved edit and releases it on the next fixture', async ({ page }) => {
+  const preview = page.locator('#taxonomy-preview');
+  const report = page.locator('#taxonomy-status');
+  const choice = page.getByLabel('Fixture', { exact: true });
+  const render = page.getByRole('button', { name: 'Render original', exact: true });
+  const attach = page.getByRole('button', { name: 'Attach viewer', exact: true });
+  const initialScopes = await page.evaluate(() => window.demo.scopes.length);
+
+  await choice.selectOption('flowchart');
+  await render.click();
+  await expect(preview.locator('.mermaid > svg')).toContainText('Sample received');
+  await expect(report).toContainText('"viewer": "not-tested"');
+  await attach.click();
+  await expect(report).toContainText('"viewer": "pass"');
+  const owner = await page.locator('#taxonomy-preview > .mermaid').evaluateHandle(host => window.demo.scopes.find(scope => scope.element === host)!);
+  expect(await owner.evaluate(scope => scope.count)).toBe(1);
+
+  const viewer = preview.locator('.kmv-viewer');
+  await viewer.getByRole('button', { name: 'Edit whole chart', exact: true }).click();
+  const editor = page.getByRole('dialog', { name: 'Edit Mermaid source' });
+  await editor.getByRole('textbox', { name: 'Mermaid source' }).fill('flowchart LR\n A["Revised workbench label"] --> B["Done"]\n');
+  await editor.getByRole('button', { name: 'Save source', exact: true }).click();
+  await expect(editor).toHaveCount(0);
+  const revised = viewer.locator('.kmv-surface > svg');
+  await expect(revised).toContainText('Revised workbench label');
+
+  // Wait for the second click's report update, not the existing first result.
+  await report.evaluate(element => {
+    const observer = new MutationObserver(() => {
+      observer.disconnect();
+      element.setAttribute('data-attach-reported', 'true');
+    });
+    observer.observe(element, { childList: true });
+  });
+  await attach.click();
+  await expect(report).toHaveAttribute('data-attach-reported', 'true');
+  await expect(report).toContainText('"viewer": "pass"');
+  expect(await page.evaluate(() => window.demo.scopes.length)).toBe(initialScopes + 1);
+  await expect(viewer).toHaveCount(1);
+  await expect(viewer).toHaveAttribute('data-mode', 'contain');
+  await expect(revised).toContainText('Revised workbench label');
+  const fitted = await geometry(viewer);
+  expect(fitted.svg.width).toBeLessThanOrEqual(fitted.viewport.width - 31);
+  expect(fitted.svg.height).toBeLessThanOrEqual(fitted.viewport.height - 31);
+
+  await choice.selectOption('sequence');
+  await render.click();
+  await expect(preview.locator('.mermaid > svg')).toContainText('Fit whole diagram');
+  expect(await owner.evaluate(scope => scope.count)).toBe(0);
+  expect(await page.evaluate(() => window.demo.scopes.length)).toBe(initialScopes);
+  await owner.dispose();
+});
+
 test('native SVG dark filter survives wrapping, modal movement and light-dark transitions',async({page})=>{
  await page.addStyleTag({content:'.theme-dark .mermaid > svg { filter: invert(100%) hue-rotate(180deg) saturate(1.25); }'});
  await page.evaluate(()=>document.body.classList.add('theme-dark'));
