@@ -16,6 +16,10 @@ Open a note containing a Mermaid code block in Reading view or Live Preview. Vie
 
 Desktop behavior has been qualified as described below. Real mobile keyboards/touch and coexistence with Mica remain unqualified.
 
+## Install from Community plugins
+
+Choose **Add to Obsidian** on the [Viewgram listing](https://community.obsidian.md/plugins/viewgram), or find **Viewgram** under **Settings → Community plugins → Browse**. Select **Install**. If you're replacing `devguyrash-mermaid-viewer`, [migrate its settings](#manual-installation) first. Select **Enable** to turn on Viewgram.
+
 ## Manual installation
 
 Download `main.js`, `manifest.json` and `styles.css` from the [Viewgram releases](https://github.com/DevGuyRash/viewgram/releases). These are the only runtime files. Manual installation is available independently of the Community directory listing and its review status.
