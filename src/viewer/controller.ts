@@ -58,6 +58,8 @@ export class ViewportController {
   private heightObserver?: ResizeObserver;
   private heightParents = new Set<HTMLElement>();
   private zoomMenu: HTMLElement;
+  private zoomPresetButton: HTMLButtonElement;
+  private hasZoomDraft = false;
   private actionEpoch = 0;
   private actionFeedbackTimer?: number;
   private resetActionFeedback?: () => void;
@@ -163,24 +165,30 @@ export class ViewportController {
     this.zoomInput.spellcheck = false;
     const zoomPicker = element(doc, 'div', 'kmv-zoom-picker');
     this.zoomMenu = element(doc, 'section', 'kmv-zoom-menu');
+    this.zoomMenu.id = `${help.id}-zoom-presets`;
     this.zoomMenu.hidden = true;
     this.zoomMenu.setAttribute('role', 'group');
     this.zoomMenu.setAttribute('aria-label', 'Zoom presets');
-    const togglePresets = (): void => {
-      this.constrainMenus();
-      this.zoomMenu.hidden = !this.zoomMenu.hidden;
-      this.zoomInput.setAttribute('aria-expanded', String(!this.zoomMenu.hidden));
+    const togglePresets = (): void => this.setPresetsOpen(this.zoomMenu.hidden);
+    this.zoomPresetButton = this.button('⌄', 'Choose zoom preset', togglePresets);
+    for (const control of [this.zoomInput, this.zoomPresetButton]) {
+      control.setAttribute('aria-controls', this.zoomMenu.id);
+      control.setAttribute('aria-expanded', 'false');
+    }
+    const choosePreset = (action: () => void, focus = this.zoomInput as HTMLElement): void => {
+      action(); this.syncZoomInput(); focus.focus({ preventScroll: true }); this.closePresets();
     };
-    this.zoomInput.setAttribute('aria-expanded', 'false');
-    this.zoomInput.setAttribute('aria-haspopup', 'true');
-    for (const preset of ZOOM_PRESETS) this.zoomMenu.append(this.button(`${preset}%`, `Zoom to ${preset}%`, () => {
-      this.setZoom(preset / 100); this.closePresets(); this.zoomInput.focus({ preventScroll: true });
-    }));
-    this.zoomMenu.append(this.button('Fit width', 'Fit diagram width', () => { this.fit('width'); this.closePresets(); this.viewport.focus({ preventScroll: true }); }));
-    this.zoomMenu.append(this.button('Reset view', 'Reset zoom, pan, and automatic height', () => { this.reset(); this.closePresets(); this.viewport.focus({ preventScroll: true }); }));
-    zoomPicker.append(this.zoomInput, this.button('⌄', 'Choose zoom preset', togglePresets), this.zoomMenu);
+    for (const preset of ZOOM_PRESETS) this.zoomMenu.append(this.button(`${preset}%`, `Zoom to ${preset}%`, () => choosePreset(() => this.setZoom(preset / 100))));
+    this.zoomMenu.append(this.button('Fit width', 'Fit diagram width', () => choosePreset(() => this.fit('width'), this.viewport)));
+    this.zoomMenu.append(this.button('Reset view', 'Reset zoom, pan, and automatic height', () => choosePreset(() => this.reset(), this.viewport)));
+    zoomPicker.append(this.zoomInput, this.zoomPresetButton, this.zoomMenu);
     this.lifetime.listen(this.zoomInput, 'click', togglePresets);
-    this.lifetime.listen(this.zoomMenu, 'keydown', ((event: KeyboardEvent) => { if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); this.closePresets(); this.zoomInput.focus(); } }) as EventListener);
+    // A preset is part of the edit surface, so moving to it must not submit the draft before its click.
+    this.lifetime.listen(zoomPicker, 'focusout', ((event: FocusEvent) => {
+      if (zoomPicker.contains(event.relatedTarget as Node | null)) return;
+      if (this.hasZoomDraft) this.commitInput(); else this.closePresets();
+    }) as EventListener);
+    this.lifetime.listen(this.zoomMenu, 'keydown', ((event: KeyboardEvent) => { if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); this.zoomInput.focus({ preventScroll: true }); this.closePresets(); } }) as EventListener);
     this.lifetime.listen(doc, 'pointerdown', event => {
       if (!zoomPicker.contains(event.target as Node)) this.closePresets();
     }, { capture: true });
@@ -271,12 +279,18 @@ export class ViewportController {
       const action = actions[e.key];
       if (action) { e.preventDefault(); e.stopPropagation(); action(); }
     }) as EventListener);
+    const enterPresets = (e: KeyboardEvent): boolean => {
+      if (e.key !== 'ArrowDown') return false;
+      e.preventDefault(); e.stopPropagation(); this.setPresetsOpen(true); this.zoomMenu.querySelector('button')?.focus();
+      return true;
+    };
     on('keydown', ((e: KeyboardEvent) => {
-      if (e.key === 'ArrowDown') { e.preventDefault(); e.stopPropagation(); this.constrainMenus(); this.zoomMenu.hidden = false; this.zoomInput.setAttribute('aria-expanded', 'true'); this.zoomMenu.querySelector('button')?.focus(); return; }
+      if (enterPresets(e)) return;
       if (e.key === 'Enter') { e.preventDefault(); e.stopPropagation(); this.commitInput(); this.viewport.focus({ preventScroll: true }); }
-      else if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); this.closePresets(); this.zoomInput.value = this.percent(); this.viewport.focus({ preventScroll: true }); }
+      else if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); this.syncZoomInput(); this.closePresets(); this.viewport.focus({ preventScroll: true }); }
     }) as EventListener, this.zoomInput);
-    on('change', () => this.commitInput(), this.zoomInput);
+    on('keydown', ((e: KeyboardEvent) => { enterPresets(e); }) as EventListener, this.zoomPresetButton);
+    on('input', () => { this.hasZoomDraft = true; }, this.zoomInput);
     on('focus', () => this.zoomInput.select(), this.zoomInput);
     on('pointerdown', ((e: PointerEvent) => {
       this.suppressClick = false;
@@ -344,9 +358,12 @@ export class ViewportController {
       e.preventDefault(); e.stopPropagation(); this.closePresets(); this.schedule();
     }) as EventListener, this.viewport, { passive: false });
   }
-  private closePresets(): void {
-    this.zoomMenu.hidden = true; this.zoomInput.setAttribute('aria-expanded', 'false');
+  private setPresetsOpen(open: boolean): void {
+    if (open) this.constrainMenus();
+    this.zoomMenu.hidden = !open;
+    for (const control of [this.zoomInput, this.zoomPresetButton]) control.setAttribute('aria-expanded', String(open));
   }
+  private closePresets(): void { this.setPresetsOpen(false); }
   private heightBounds(): { min: number; max: number } {
     const parents = new Set<HTMLElement>();
     for (let parent = this.root.parentElement; parent; parent = parent.parentElement) if (parent.matches('.view-content, .markdown-reading-view, .cm-scroller')) parents.add(parent);
@@ -418,11 +435,11 @@ export class ViewportController {
     if (drag && this.viewport.hasPointerCapture(drag.id)) this.viewport.releasePointerCapture(drag.id);
   }
   private percent(): string { return `${Number((this.state.scale * 100).toFixed(2))}%`; }
+  private syncZoomInput(): void { this.hasZoomDraft = false; this.zoomInput.value = this.percent(); }
   private commitInput(): void {
-    this.closePresets();
     const parsed = parsePercent(this.zoomInput.value);
     if (parsed !== null) this.setZoom(parsed);
-    this.zoomInput.value = this.percent();
+    this.syncZoomInput(); this.closePresets();
   }
   announce(message: string): void { if (!this.lifetime.disposed) { ++this.actionEpoch; this.clearActionFeedback(); this.actionStatus.textContent = message; } }
   canPan(): boolean { return this.native.width * this.state.scale > this.size.width - 32 || this.native.height * this.state.scale > this.size.height - 32; }
@@ -469,10 +486,11 @@ export class ViewportController {
     this.root.dataset.mode = this.state.mode;
     this.root.dataset.scale = String(scale);
     this.root.dataset.ready = 'true';
-    if (this.svg.ownerDocument.activeElement !== this.zoomInput) this.zoomInput.value = this.percent();
+    const percent = this.percent();
+    if (!this.hasZoomDraft && this.zoomInput.value !== percent) this.zoomInput.value = percent;
     this.zoomOut.disabled = scale <= .01; this.zoomIn.disabled = scale >= 10;
     const mode = this.state.mode === 'width' ? 'Fit width' : this.state.mode === 'contain' ? 'Whole diagram' : scale === 1 ? 'Native size' : 'Custom zoom';
-    const status = `${mode} · ${this.percent()}`;
+    const status = `${mode} · ${percent}`;
     if (this.status.textContent !== status) this.status.textContent = status;
   }
   dispose(): void { this.lifetime.dispose(); this.root.remove(); }
