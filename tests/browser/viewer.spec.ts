@@ -51,9 +51,22 @@ test('mouse drag pans with grab cursor and no source mutation',async({page})=>{
  const after=await geometry(root);expect(after.svg.y).toBeLessThan(before.svg.y-50);await expect(vp).toHaveCSS('cursor','grab');
 });
 test('keyboard panning and fit/native shortcuts only affect focused viewport',async({page})=>{
- const root=fixture(page,'wide-flowchart'),vp=root.locator('.kmv-viewport');await vp.focus();await vp.press('0');await expect(root).toHaveAttribute('data-scale','1');
- const before=await geometry(root);await vp.press('ArrowRight');const after=await geometry(root);expect(after.svg.x).toBeLessThan(before.svg.x);
+ const root=fixture(page,'wide-flowchart'),vp=root.locator('.kmv-viewport');
+ const sibling=fixture(page,'branching-flowchart');
+ await sibling.getByRole('button',{name:'Native size (100%)',exact:true}).click();
+ await expect(sibling).toHaveAttribute('data-scale','1');
+ const pose = async (view: ReturnType<typeof fixture>) => {
+  const {svg,viewport,scale}=await geometry(view);
+  return {x:svg.x-viewport.x,y:svg.y-viewport.y,scale,overflows:svg.width>viewport.width};
+ };
+ const siblingBefore=await pose(sibling);expect(siblingBefore.overflows).toBe(true);
+ await vp.focus();await vp.press('0');await expect(root).toHaveAttribute('data-scale','1');
+ const before=await pose(root);await vp.press('ArrowRight');
+ // The key queues a frame; wait for actual geometry, not just dispatch or scale.
+ await expect.poll(async ()=>(await pose(root)).x).toBeLessThan(before.x);
+ expect(await pose(sibling)).toEqual(siblingBefore);
  await vp.press('f');await expect(root).toHaveAttribute('data-mode','contain');
+ expect(await pose(sibling)).toEqual(siblingBefore);
 });
 test('modal fits both axes on every opening, independent from inline zoom',async({page})=>{
  for(const name of ['wide-flowchart','tall-flowchart','branching-flowchart','sequence']) {
