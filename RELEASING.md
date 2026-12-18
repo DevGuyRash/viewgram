@@ -121,11 +121,9 @@ release provenance and re-downloads/hashes every attachment. These are separate
 from Obsidian's completed full release review. A missing or conflicting report
 is pending diagnosis, never a fabricated pass.
 
-Before installation or activation, require a completed full Community release
-review with no errors and dispositions for warnings, plus the verified release
-assets. Preserve `data.json`, the legacy namespace and unrelated plugins as
-specified in [placement](docs/PLACEMENT.md). Confirm the loaded version;
-publication alone does not install or enable the plugin in a vault.
+For private installation or activation from GitHub, require recorded technical qualification, verified signed source and build provenance, and verified immutable release assets with matching hashes. Smoke-test those exact assets in a clean vault first. Preserve `data.json`, the legacy namespace and unrelated plugins as specified in [placement](docs/PLACEMENT.md). Confirm the loaded version; publication alone does not install or enable the plugin in a vault. Pending Community review does not block private installation.
+
+Community directory delivery and claims of Community acceptance still require the exact release’s completed full Community review with no errors and dispositions for warnings.
 
 ## Directory review and owner steps
 
