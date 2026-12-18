@@ -37,8 +37,7 @@ hash manifest to Mica and update its full upstream commit pin together. Run
 isolated build, attestation and publication permissions; new persistent access
 still requires the owner's confirmation.
 
-Before installing or activating, require exact downloaded-asset hash checks,
-GitHub build/release verification and a completed full Community release review.
+Before privately installing or activating Viewgram from GitHub, require technical qualification, signed source, verified GitHub build and immutable release provenance, and exact downloaded-asset hashes. Complete clean-vault smoke before changing a live vault. Pending Community review does not block private installation. Require a completed full review before Community directory delivery or claims of acceptance.
 Keep publication, installation, activation, native-device and directory review
 outcomes separate. Preserve any conflicting reports and diagnose them without
 fabricating provenance or weakening checks.
