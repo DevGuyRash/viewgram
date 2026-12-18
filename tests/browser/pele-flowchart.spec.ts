@@ -90,3 +90,45 @@ test('Pele arrowheads retain direction while circle and cross decorations do not
     await expect(viewer.locator(`g.pele-edge[data-id="${id}"]`)).toHaveAttribute('data-kmv-relation', relation!);
   }
 });
+
+test('Pele native zoom controls stay native while each legitimate chart gets one viewer', async ({ page }) => {
+  await page.goto('/');
+  await expect(page.locator('html')).toHaveAttribute('data-ready', 'true');
+  await page.evaluate(({ flowchart, markers }) => {
+    const parse = (text: string) => document.importNode(new DOMParser().parseFromString(text, 'image/svg+xml').documentElement, true);
+    // DOM shape observed from Pele 1.13.0 in Obsidian 1.15.1 with zoom on: chart, then sized icon SVGs in native buttons.
+    const block = (chart: string) => {
+      const wrapper = document.createElement('div');
+      wrapper.className = 'block-language-mermaid';
+      const zoom = document.createElement('div');
+      zoom.className = 'pele pele-zoom';
+      for (const name of ['in', 'out', 'reset']) {
+        const button = document.createElement('button');
+        button.className = 'pele-zoom-' + name;
+        button.append(parse('<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 16 16"><path d="M2 8h12"/></svg>'));
+        zoom.append(button);
+      }
+      wrapper.append(parse(chart), zoom);
+      return wrapper;
+    };
+    const host = document.createElement('div');
+    host.id = 'pele-zoom-fixture';
+    document.querySelector('main')!.prepend(host);
+    const draw = () => host.replaceChildren(block(flowchart), block(markers));
+    draw();
+    Object.assign(window, { redrawPeleZoom: draw });
+    window.demo.scopes.push(new window.demo.RenderScope(host));
+  }, { flowchart: fixture('flowchart.svg'), markers: fixture('markers.svg') });
+  const host = page.locator('#pele-zoom-fixture');
+  const expectNative = async () => {
+    await expect(host.locator('.kmv-viewer[data-ready="true"]')).toHaveCount(2);
+    for (const block of await host.locator('.block-language-mermaid').all()) await expect(block.locator('.kmv-viewer')).toHaveCount(1);
+    await expect(host.locator('.pele-zoom .kmv-viewer')).toHaveCount(0);
+    for (const name of ['in', 'out', 'reset']) await expect(host.locator(`.block-language-mermaid > .pele-zoom > button.pele-zoom-${name} > svg`)).toHaveCount(2);
+  };
+  await expectNative();
+  await page.evaluate(() => (window as unknown as { redrawPeleZoom(): void }).redrawPeleZoom());
+  await expectNative();
+  await page.evaluate(() => { const scopes = window.demo.scopes; scopes[scopes.length - 1]!.dispose(); });
+  await expect(host.locator('.pele-zoom > button > svg')).toHaveCount(6);
+});

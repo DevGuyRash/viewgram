@@ -32,6 +32,8 @@ export class RenderScope {
     const candidates = root.matches('svg') ? [root] : [...root.querySelectorAll('svg')];
     for (const svg of candidates) {
       if (!isSvgRoot(svg)) continue;
+      // Renderer-owned controls (e.g. Pele zoom buttons) carry sized icon SVGs; they stay native.
+      if (svg.closest('button')) continue;
       if (!this.element.contains(svg) || this.viewers.has(svg) || svg.closest('.kmv-viewer, .kmv-dialog') || !svg.closest('.mermaid, .block-language-mermaid') || !nativeSize(svg)) continue;
       // An enclosing render scope may already own this SVG. The wrapper above is its ownership marker.
       const viewer = new DiagramViewer(svg, this.openLink, this.sourceFor?.(svg), this.editorSessions, this.currentSettings ?? this.settings());
