@@ -68,11 +68,22 @@ Pushes to `review` and `main` validate automatically. A new, synchronized versio
 on `main` publishes automatically only after validation and exact-asset build
 provenance verification. Maintainers follow [RELEASING.md](RELEASING.md) for
 release preparation, promotion and downloaded-asset verification. The optional
-manual workflow dispatch defaults to a dry run. Obsidian users choose
-**Community plugins → Check for updates → Update** or **Update all**; later
-releases do not require another initial directory submission.
+manual workflow dispatch defaults to a dry run. Only the initial listing requires
+a directory submission.
 
 ## Current status
+
+See **Current version** on the [Obsidian Community listing](https://community.obsidian.md/plugins/viewgram)
+for the version Obsidian offers. To update an installed copy, open **Settings →
+Community plugins → Check for updates**, then choose **Update** next to Viewgram
+or **Update all**.
+
+### Verification history
+
+The [0.1.8 release](https://github.com/DevGuyRash/viewgram/releases/tag/0.1.8)
+links the validation run and lists SHA-256 hashes for its three runtime files.
+Its review note reflects the date of publication, not the current directory
+status. The desktop and browser results below apply to the builds named.
 
 The 0.1.4 flowchart compatibility patch recognizes Obsidian 1.15’s new Pele
 node, connector and edge-label SVG groups without replacing the renderer.
